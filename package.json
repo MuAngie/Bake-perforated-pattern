@@ -1,0 +1,19 @@
+{
+  "name": "text-to-cad-pattern",
+  "version": "1.0.0",
+  "description": "Browser-based perforated panel pattern generator with DXF export.",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node serve-local.cjs",
+    "test": "node tests/gradient.test.cjs && node tests/dxf.test.cjs && node tests/server.test.cjs"
+  },
+  "keywords": [
+    "cad",
+    "dxf",
+    "perforated-panel",
+    "canvas",
+    "parametric-design"
+  ],
+  "license": "MIT"
+}

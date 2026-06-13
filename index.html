@@ -1,0 +1,1821 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Text to CAD Pattern</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #17191c;
+      --panel: rgba(42, 46, 52, 0.72);
+      --line: rgba(224, 231, 235, 0.16);
+      --text: #edf2f4;
+      --muted: #9eaab3;
+      --accent: #7bc7c2;
+      --accent-strong: #a6e0d8;
+      --danger: #f5a7a7;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.34);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 15px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      background:
+        linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+        linear-gradient(140deg, #202328 0%, #151719 58%, #101214 100%);
+      background-size: 36px 36px, 36px 36px, auto;
+      overflow: hidden;
+    }
+
+    button, input, select { font: inherit; }
+
+    .app {
+      display: grid;
+      grid-template-rows: auto auto 1fr auto;
+      gap: 14px;
+      width: 100vw;
+      height: 100vh;
+      padding: 18px;
+    }
+
+    .topbar,
+    .workflow-nav,
+    .sidebar,
+    .exportbar,
+    .status-card {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+
+    .topbar {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      align-items: center;
+      border-radius: 8px;
+      padding: 12px;
+    }
+
+    .prompt {
+      width: 100%;
+      min-height: 48px;
+      padding: 0 16px;
+      color: var(--text);
+      background: rgba(5, 7, 10, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      outline: none;
+    }
+
+    .prompt:focus,
+    .param-control:focus,
+    select:focus {
+      border-color: rgba(123, 199, 194, 0.8);
+      box-shadow: 0 0 0 3px rgba(123, 199, 194, 0.15);
+    }
+
+    .primary,
+    .export {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      border: 0;
+      border-radius: 8px;
+      color: #071010;
+      background: linear-gradient(180deg, var(--accent-strong), var(--accent));
+      cursor: pointer;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .primary { padding: 0 24px; }
+    .export { width: min(380px, 100%); padding: 0 28px; }
+    .primary:hover, .export:hover { transform: translateY(-1px); filter: brightness(1.08); }
+    .primary:disabled, .export:disabled { cursor: wait; opacity: 0.62; transform: none; }
+
+    .workflow-nav {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      border-radius: 8px;
+      padding: 10px;
+    }
+
+    .workflow-step {
+      flex: 1;
+      min-height: 42px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.045);
+      cursor: pointer;
+      font-weight: 700;
+    }
+
+    .workflow-step.active {
+      color: #eaf8ff;
+      border-color: rgba(96, 165, 250, 0.95);
+      background: rgba(37, 99, 235, 0.34);
+      box-shadow: inset 0 0 0 1px rgba(147, 197, 253, 0.2);
+    }
+
+    .workflow-arrow {
+      color: rgba(237, 242, 244, 0.38);
+      font-weight: 700;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 390px;
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .viewer {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      background: #2a2a2a;
+    }
+
+    #scene {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #2a2a2a;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #scene.dragging { cursor: grabbing; }
+
+    .status-card {
+      position: absolute;
+      left: 18px;
+      top: 18px;
+      width: min(360px, calc(100% - 36px));
+      border-radius: 8px;
+      padding: 14px 16px;
+      transition: opacity 220ms ease, transform 220ms ease;
+      pointer-events: none;
+    }
+
+    .status-card.hidden {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+
+    .status-title {
+      margin: 0 0 10px;
+      color: var(--accent-strong);
+      font-weight: 700;
+    }
+
+    .steps {
+      display: grid;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      color: var(--muted);
+    }
+
+    .steps li {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .steps li.active .dot {
+      background: var(--accent-strong);
+      box-shadow: 0 0 0 6px rgba(123, 199, 194, 0.12);
+    }
+
+    .hud {
+      position: absolute;
+      left: 18px;
+      bottom: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      max-width: calc(100% - 36px);
+      color: var(--muted);
+      font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+      pointer-events: none;
+    }
+
+    .tag {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 7px 9px;
+      background: rgba(0, 0, 0, 0.35);
+    }
+
+    .sidebar {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      min-height: 0;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .panel-head {
+      padding: 18px 18px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .panel-head h1 {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.2;
+    }
+
+    .panel-head p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .params {
+      display: grid;
+      align-content: start;
+      gap: 14px;
+      padding: 16px 18px 18px;
+      overflow: auto;
+    }
+
+    .workflow-panel[hidden] {
+      display: none;
+    }
+
+    .group {
+      display: grid;
+      gap: 12px;
+      padding: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.035);
+    }
+
+    .group-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--accent-strong);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .field {
+      display: grid;
+      gap: 7px;
+    }
+
+    .field label {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .formula {
+      color: rgba(237, 242, 244, 0.62);
+      font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: 11px;
+      text-align: right;
+    }
+
+    .input-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .param-control,
+    select {
+      width: 100%;
+      height: 38px;
+      padding: 0 10px;
+      color: var(--text);
+      background: rgba(4, 6, 9, 0.38);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      border-radius: 8px;
+      outline: none;
+    }
+
+    .unit {
+      min-width: 42px;
+      color: var(--muted);
+      font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .metric {
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 8px;
+      padding: 10px;
+      background: rgba(255, 255, 255, 0.045);
+      min-width: 0;
+    }
+
+    .metric.wide { grid-column: 1 / -1; }
+
+    .metric span {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .metric strong {
+      display: block;
+      margin-top: 6px;
+      font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    .check-row input {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .gradient-only[hidden] {
+      display: none;
+    }
+
+    .deviation-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .deviation-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #65d48b;
+      box-shadow: 0 0 0 5px rgba(101, 212, 139, 0.12);
+      flex: 0 0 auto;
+    }
+
+    .deviation-dot.warn {
+      background: #f2c94c;
+      box-shadow: 0 0 0 5px rgba(242, 201, 76, 0.13);
+    }
+
+    .deviation-dot.danger {
+      background: #f26d6d;
+      box-shadow: 0 0 0 5px rgba(242, 109, 109, 0.13);
+    }
+
+    .exportbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      min-height: 72px;
+      border-radius: 8px;
+      padding: 12px 14px 12px 18px;
+    }
+
+    .export-info {
+      min-width: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .export-info strong {
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(7, 16, 16, 0.28);
+      border-top-color: #071010;
+      border-radius: 50%;
+      animation: spin 900ms linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @media (max-width: 980px) {
+      body { overflow: auto; }
+      .app {
+        height: auto;
+        min-height: 100vh;
+      }
+      .workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: minmax(420px, 58vh) auto;
+      }
+      .sidebar { min-height: 760px; }
+      .exportbar {
+        align-items: stretch;
+        flex-direction: column;
+      }
+      .export { width: 100%; }
+    }
+
+    @media (max-width: 620px) {
+      .app { padding: 10px; }
+      .topbar { grid-template-columns: 1fr; }
+      .primary { width: 100%; }
+      .workflow-nav { align-items: stretch; flex-direction: column; }
+      .workflow-arrow { display: none; }
+      .metrics { grid-template-columns: 1fr; }
+      .metric.wide { grid-column: auto; }
+      .two-col { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="topbar" aria-label="参数预设">
+      <input id="prompt" class="prompt" value="示例预设：2000 mm x 1000 mm 金属穿孔板，圆孔，60 度错排，穿孔率 70%。" readonly />
+      <button id="generateBtn" class="primary" type="button">应用预设</button>
+    </section>
+
+    <nav class="workflow-nav" aria-label="穿孔步骤导航">
+      <button class="workflow-step active" type="button" data-workflow-step="basic">步骤1: 基础穿孔</button>
+      <span class="workflow-arrow" aria-hidden="true">→</span>
+      <button class="workflow-step" type="button" data-workflow-step="gradient">步骤2: 渐变效果</button>
+    </nav>
+
+    <section class="workspace">
+      <div class="viewer" aria-label="Canvas二维预览区">
+        <canvas id="scene"></canvas>
+        <div id="statusCard" class="status-card">
+          <p class="status-title">参数化生成</p>
+          <ul class="steps">
+            <li data-step="0" class="active"><span class="dot"></span><span>正在读取预设参数...</span></li>
+            <li data-step="1"><span class="dot"></span><span>正在计算穿孔参数...</span></li>
+            <li data-step="2"><span class="dot"></span><span>正在生成 CAD 拓扑...</span></li>
+          </ul>
+        </div>
+        <div class="hud">
+          <span class="tag">单位 mm</span>
+          <span id="layoutTag" class="tag">60°错排</span>
+          <span id="shapeTag" class="tag">Circle</span>
+          <span id="zoomTag" class="tag">缩放 100%</span>
+          <span id="holeCountTag" class="tag">孔洞 0</span>
+        </div>
+      </div>
+
+      <aside class="sidebar" aria-label="参数面板">
+        <div class="panel-head">
+          <h1>穿孔板参数</h1>
+          <p>形状、孔心距、穿孔率与旋转角度实时联动，Canvas 和 DXF 使用同一套几何数据。</p>
+        </div>
+        <form class="params workflow-panel" id="paramForm" data-workflow-panel="basic">
+          <section class="group" aria-label="板材参数">
+            <div class="group-title">区域 A - 板材参数</div>
+            <div class="field">
+              <label for="width">宽度</label>
+              <div class="input-row">
+                <input id="width" class="param-control" type="number" min="100" step="10" value="2000" />
+                <span class="unit">mm</span>
+              </div>
+            </div>
+            <div class="field">
+              <label for="height">高度</label>
+              <div class="input-row">
+                <input id="height" class="param-control" type="number" min="100" step="10" value="1000" />
+                <span class="unit">mm</span>
+              </div>
+            </div>
+            <div class="field">
+              <label for="thickness">厚度</label>
+              <div class="input-row">
+                <input id="thickness" class="param-control" type="number" min="0.5" step="0.5" value="3" />
+                <span class="unit">mm</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="group" aria-label="孔洞形状与排列">
+            <div class="group-title">区域 B - 孔洞形状与排列</div>
+            <div class="field">
+              <label for="shapeType">形状类型</label>
+              <select id="shapeType">
+                <option value="circle">圆形 Circle</option>
+                <option value="slot">长条孔 Slot</option>
+                <option value="square">正方形 Square</option>
+                <option value="triangle">三角形 Triangle</option>
+              </select>
+            </div>
+
+            <div id="circlePanel" class="shape-panel">
+              <div class="field">
+                <label for="circleDiameter">直径 <span class="formula">D</span></label>
+                <div class="input-row">
+                  <input id="circleDiameter" class="param-control shape-size" type="number" min="1" step="0.1" value="28.1" />
+                  <span class="unit">mm</span>
+                </div>
+              </div>
+            </div>
+
+            <div id="slotPanel" class="shape-panel" hidden>
+              <div class="field">
+                <label for="slotLength">长度 <span class="formula">L</span></label>
+                <div class="input-row">
+                  <input id="slotLength" class="param-control" type="number" min="2" step="0.1" value="50" />
+                  <span class="unit">mm</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="slotWidth">宽度 <span class="formula">W</span></label>
+                <div class="input-row">
+                  <input id="slotWidth" class="param-control shape-size" type="number" min="1" step="0.1" value="18" />
+                  <span class="unit">mm</span>
+                </div>
+              </div>
+            </div>
+
+            <div id="squarePanel" class="shape-panel" hidden>
+              <div class="field">
+                <label for="squareSide">边长 <span class="formula">A</span></label>
+                <div class="input-row">
+                  <input id="squareSide" class="param-control shape-size" type="number" min="1" step="0.1" value="26.8" />
+                  <span class="unit">mm</span>
+                </div>
+              </div>
+            </div>
+
+            <div id="trianglePanel" class="shape-panel" hidden>
+              <div class="field">
+                <label for="triangleSide">边长 <span class="formula">A</span></label>
+                <div class="input-row">
+                  <input id="triangleSide" class="param-control shape-size" type="number" min="1" step="0.1" value="38.6" />
+                  <span class="unit">mm</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="rotationMode">旋转模式</label>
+                <select id="rotationMode">
+                  <option value="symmetric">上下对称 Symmetric</option>
+                  <option value="random">随机旋转 Random</option>
+                  <option value="fixed">固定 Fixed</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="layoutType">排列方式</label>
+              <select id="layoutType">
+                <option value="staggered">60°错排</option>
+                <option value="grid">直排</option>
+              </select>
+            </div>
+
+            <div id="standardPitchField" class="field">
+              <label for="pitch">孔心距</label>
+              <div class="input-row">
+                <input id="pitch" class="param-control" type="number" min="5" step="0.1" value="32" />
+                <span class="unit">mm</span>
+              </div>
+              <input id="pitchRange" type="range" min="12" max="120" step="0.1" value="32" />
+            </div>
+
+            <div id="slotPitchFields" class="shape-panel" hidden>
+              <div class="field">
+                <label for="slotPitchX">横向间距 X <span class="formula">同向圆弧圆心水平距离</span></label>
+                <div class="input-row">
+                  <input id="slotPitchX" class="param-control" type="number" min="5" step="0.1" value="32" />
+                  <span class="unit">mm</span>
+                </div>
+                <input id="slotPitchXRange" type="range" min="12" max="160" step="0.1" value="32" />
+              </div>
+              <div class="field">
+                <label for="slotPitchY">纵向间距 Y <span class="formula">同向圆弧圆心垂直距离</span></label>
+                <div class="input-row">
+                  <input id="slotPitchY" class="param-control" type="number" min="5" step="0.1" value="27.7" />
+                  <span class="unit">mm</span>
+                </div>
+                <input id="slotPitchYRange" type="range" min="12" max="160" step="0.1" value="27.7" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="edgeClearance">孔边距</label>
+              <div class="input-row">
+                <input id="edgeClearance" class="param-control" type="number" min="0" step="0.1" value="5" />
+                <span class="unit">mm</span>
+              </div>
+              <input id="edgeClearanceRange" type="range" min="0" max="100" step="0.1" value="5" />
+            </div>
+
+            <div class="field">
+              <label for="rotation">全局旋转角度 <span id="rotationValue" class="formula">0°</span></label>
+              <input id="rotation" type="range" min="0" max="360" step="1" value="0" />
+            </div>
+          </section>
+
+          <section class="group" aria-label="计算结果">
+            <div class="group-title">区域 C - 计算结果</div>
+            <div class="field">
+              <label for="openArea">
+                <span>穿孔率</span>
+                <span id="openAreaFormula" class="formula">R = area / cell</span>
+              </label>
+              <div class="input-row">
+                <input id="openArea" class="param-control" type="number" min="1" max="90" step="0.1" value="70.0" />
+                <span class="unit">%</span>
+              </div>
+            </div>
+            <div class="metrics">
+              <div class="metric">
+                <span>单孔面积</span>
+                <strong id="holeAreaMetric">0 mm²</strong>
+              </div>
+              <div class="metric">
+                <span>计算尺寸</span>
+                <strong id="computedSizeMetric">D = 0 mm</strong>
+              </div>
+              <div class="metric">
+                <span>横向孔列</span>
+                <strong id="colsMetric">0</strong>
+              </div>
+              <div class="metric">
+                <span>纵向孔排</span>
+                <strong id="rowsMetric">0</strong>
+              </div>
+              <div class="metric wide">
+                <span>当前公式</span>
+                <strong id="formulaMetric">-</strong>
+              </div>
+            </div>
+          </section>
+        </form>
+
+        <form class="params workflow-panel" id="gradientForm" data-workflow-panel="gradient" hidden>
+          <section class="group" aria-label="渐变穿孔参数">
+            <div class="group-title">渐变穿孔系统</div>
+            <label class="check-row" for="gradientEnabled">
+              <input id="gradientEnabled" type="checkbox" />
+              <span>渐变开关</span>
+            </label>
+
+            <div class="field">
+              <label for="gradientType">渐变类型</label>
+              <select id="gradientType">
+                <option value="top-to-bottom">从上到下</option>
+                <option value="left-to-right">从左到右</option>
+                <option value="radial">径向中心扩散</option>
+                <option value="sine-wave">正弦波纹</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="gradientStartCoef">起始尺寸系数 <span id="gradientStartValue" class="formula">1.0</span></label>
+              <input id="gradientStartCoef" type="range" min="0.1" max="1.5" step="0.1" value="1.0" />
+            </div>
+
+            <div class="field">
+              <label for="gradientEndCoef">结束尺寸系数 <span id="gradientEndValue" class="formula">0.3</span></label>
+              <input id="gradientEndCoef" type="range" min="0.1" max="1.5" step="0.1" value="0.3" />
+            </div>
+
+            <div class="two-col gradient-only" data-gradient-mode="radial" hidden>
+              <div class="field">
+                <label for="gradientCenterX">中心点 X <span id="gradientCenterXValue" class="formula">0.5</span></label>
+                <input id="gradientCenterX" type="range" min="0" max="1" step="0.01" value="0.5" />
+              </div>
+              <div class="field">
+                <label for="gradientCenterY">中心点 Y <span id="gradientCenterYValue" class="formula">0.5</span></label>
+                <input id="gradientCenterY" type="range" min="0" max="1" step="0.01" value="0.5" />
+              </div>
+            </div>
+
+            <div class="field gradient-only" data-gradient-mode="sine-wave" hidden>
+              <label for="gradientFrequency">频率 <span id="gradientFrequencyValue" class="formula">3</span></label>
+              <input id="gradientFrequency" type="range" min="1" max="10" step="1" value="3" />
+            </div>
+          </section>
+
+          <section class="group" aria-label="渐变穿孔率">
+            <div class="group-title">穿孔率实时显示</div>
+            <div class="metrics">
+              <div class="metric">
+                <span>目标穿孔率</span>
+                <strong id="gradientTargetRate">0%</strong>
+              </div>
+              <div class="metric">
+                <span>实际平均穿孔率</span>
+                <strong id="gradientActualRate">0%</strong>
+              </div>
+              <div class="metric wide">
+                <span>偏差指示</span>
+                <strong class="deviation-line"><span id="gradientDeviationDot" class="deviation-dot"></span><span id="gradientDeviationText">0%</span></strong>
+              </div>
+            </div>
+          </section>
+        </form>
+
+      </aside>
+    </section>
+
+    <section class="exportbar">
+      <div class="export-info">
+        <strong>DXF 输出：</strong>
+        圆形导出 CIRCLE，方形和三角形导出闭合 POLYLINE，跑道孔导出两条 LINE 加两个 ARC，全部旋转写入坐标。
+      </div>
+      <button id="exportBtn" class="export" type="button">导出 DXF 文件</button>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.querySelector('#scene');
+    const ctx = canvas.getContext('2d');
+    const viewer = document.querySelector('.viewer');
+    const generateBtn = document.querySelector('#generateBtn');
+    const exportBtn = document.querySelector('#exportBtn');
+    const statusCard = document.querySelector('#statusCard');
+    const stepEls = [...document.querySelectorAll('.steps li')];
+    const holeCountTag = document.querySelector('#holeCountTag');
+    const layoutTag = document.querySelector('#layoutTag');
+    const shapeTag = document.querySelector('#shapeTag');
+    const zoomTag = document.querySelector('#zoomTag');
+    const workflowStepButtons = [...document.querySelectorAll('[data-workflow-step]')];
+    const workflowPanels = [...document.querySelectorAll('[data-workflow-panel]')];
+
+    const els = {
+      width: document.querySelector('#width'),
+      height: document.querySelector('#height'),
+      thickness: document.querySelector('#thickness'),
+      shapeType: document.querySelector('#shapeType'),
+      layoutType: document.querySelector('#layoutType'),
+      pitch: document.querySelector('#pitch'),
+      pitchRange: document.querySelector('#pitchRange'),
+      standardPitchField: document.querySelector('#standardPitchField'),
+      slotPitchFields: document.querySelector('#slotPitchFields'),
+      slotPitchX: document.querySelector('#slotPitchX'),
+      slotPitchXRange: document.querySelector('#slotPitchXRange'),
+      slotPitchY: document.querySelector('#slotPitchY'),
+      slotPitchYRange: document.querySelector('#slotPitchYRange'),
+      edgeClearance: document.querySelector('#edgeClearance'),
+      edgeClearanceRange: document.querySelector('#edgeClearanceRange'),
+      rotation: document.querySelector('#rotation'),
+      rotationValue: document.querySelector('#rotationValue'),
+      rotationMode: document.querySelector('#rotationMode'),
+      circleDiameter: document.querySelector('#circleDiameter'),
+      slotLength: document.querySelector('#slotLength'),
+      slotWidth: document.querySelector('#slotWidth'),
+      squareSide: document.querySelector('#squareSide'),
+      triangleSide: document.querySelector('#triangleSide'),
+      openArea: document.querySelector('#openArea'),
+      openAreaFormula: document.querySelector('#openAreaFormula'),
+      colsMetric: document.querySelector('#colsMetric'),
+      rowsMetric: document.querySelector('#rowsMetric'),
+      holeAreaMetric: document.querySelector('#holeAreaMetric'),
+      computedSizeMetric: document.querySelector('#computedSizeMetric'),
+      formulaMetric: document.querySelector('#formulaMetric')
+    };
+
+    const panels = {
+      circle: document.querySelector('#circlePanel'),
+      slot: document.querySelector('#slotPanel'),
+      square: document.querySelector('#squarePanel'),
+      triangle: document.querySelector('#trianglePanel')
+    };
+
+    const gradientEls = {
+      enabled: document.querySelector('#gradientEnabled'),
+      type: document.querySelector('#gradientType'),
+      startCoef: document.querySelector('#gradientStartCoef'),
+      startValue: document.querySelector('#gradientStartValue'),
+      endCoef: document.querySelector('#gradientEndCoef'),
+      endValue: document.querySelector('#gradientEndValue'),
+      centerX: document.querySelector('#gradientCenterX'),
+      centerXValue: document.querySelector('#gradientCenterXValue'),
+      centerY: document.querySelector('#gradientCenterY'),
+      centerYValue: document.querySelector('#gradientCenterYValue'),
+      frequency: document.querySelector('#gradientFrequency'),
+      frequencyValue: document.querySelector('#gradientFrequencyValue'),
+      targetRate: document.querySelector('#gradientTargetRate'),
+      actualRate: document.querySelector('#gradientActualRate'),
+      deviationDot: document.querySelector('#gradientDeviationDot'),
+      deviationText: document.querySelector('#gradientDeviationText'),
+      modeFields: [...document.querySelectorAll('[data-gradient-mode]')]
+    };
+
+    const gradientState = {
+      enabled: false,
+      type: 'top-to-bottom',
+      startCoef: 1,
+      endCoef: 0.3,
+      centerX: 0.5,
+      centerY: 0.5,
+      frequency: 3
+    };
+
+    const state = {
+      width: 2000,
+      height: 1000,
+      thickness: 3,
+      pitch: 32,
+      slotPitchX: 32,
+      slotPitchY: Math.sqrt(3) * 32 / 2,
+      edgeClearance: 5,
+      openArea: 70,
+      layout: 'staggered',
+      shape: {
+        type: 'circle',
+        params: { diameter: 28.1, length: 50, width: 18, side: 26.8 },
+        rotation: 0,
+        rotationMode: 'fixed'
+      },
+      holes: [],
+      view: {
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        dragging: false,
+        lastX: 0,
+        lastY: 0
+      }
+    };
+
+    let renderQueued = false;
+
+    bindUI();
+    bindWorkflowNavigation();
+    bindGradientPanel();
+    resizeCanvas();
+    runPatternGeneration(false);
+
+    function bindUI() {
+      generateBtn.addEventListener('click', () => runPatternGeneration(true));
+      exportBtn.addEventListener('click', exportDXF);
+
+      ['width', 'height', 'thickness'].forEach((key) => {
+        els[key].addEventListener('input', () => {
+          state[key] = safeNumber(els[key].value, state[key]);
+          updateFromParams(`typing:${key}`);
+        });
+      });
+
+      els.shapeType.addEventListener('change', () => {
+        state.shape.type = els.shapeType.value;
+        if (state.shape.type !== 'triangle') state.shape.rotationMode = 'fixed';
+        if (state.shape.type === 'slot') {
+          state.slotPitchX = state.pitch;
+          state.slotPitchY = defaultSlotPitchY();
+        }
+        syncShapePanels();
+        solveSizeFromOpenArea();
+        updateFromParams('openArea');
+      });
+
+      els.layoutType.addEventListener('change', () => {
+        state.layout = els.layoutType.value;
+        solveSizeFromOpenArea();
+        updateFromParams('openArea');
+      });
+
+      linkInputs('pitch', 'pitchRange', (value) => {
+        state.pitch = clamp(value, 5, 500);
+        state.openArea = openAreaPercent(state.layout, state.shape);
+        updateFromParams('typing:pitch');
+      });
+
+      linkInputs('slotPitchX', 'slotPitchXRange', (value) => {
+        state.slotPitchX = clamp(value, 5, 500);
+        state.openArea = openAreaPercent(state.layout, state.shape);
+        updateFromParams('typing:slotPitchX');
+      });
+
+      linkInputs('slotPitchY', 'slotPitchYRange', (value) => {
+        state.slotPitchY = clamp(value, 5, 500);
+        state.openArea = openAreaPercent(state.layout, state.shape);
+        updateFromParams('typing:slotPitchY');
+      });
+
+      linkInputs('edgeClearance', 'edgeClearanceRange', (value) => {
+        state.edgeClearance = clamp(value, 0, 1000);
+        updateFromParams('geometry');
+      });
+
+      els.rotation.addEventListener('input', () => {
+        state.shape.rotation = clamp(safeNumber(els.rotation.value, 0), 0, 360);
+        updateFromParams('rotation');
+      });
+
+      els.rotationMode.addEventListener('change', () => {
+        state.shape.rotationMode = els.rotationMode.value;
+        updateFromParams('rotation');
+      });
+
+      els.circleDiameter.addEventListener('input', () => {
+        state.shape.params.diameter = clamp(safeNumber(els.circleDiameter.value, state.shape.params.diameter), 1, 1000);
+        state.openArea = openAreaPercent(state.layout, state.shape);
+        updateFromParams('typing:circleDiameter');
+      });
+
+      els.slotLength.addEventListener('input', () => {
+        state.shape.params.length = clamp(safeNumber(els.slotLength.value, state.shape.params.length), 2, 2000);
+        if (state.shape.params.width > state.shape.params.length) state.shape.params.width = state.shape.params.length;
+        state.openArea = openAreaPercent(state.layout, state.shape);
+        updateFromParams('typing:slotLength');
+      });
+
+      els.slotWidth.addEventListener('input', () => {
+        state.shape.params.width = clamp(safeNumber(els.slotWidth.value, state.shape.params.width), 1, state.shape.params.length);
+        state.openArea = openAreaPercent(state.layout, state.shape);
+        updateFromParams('typing:slotWidth');
+      });
+
+      els.squareSide.addEventListener('input', () => {
+        state.shape.params.side = clamp(safeNumber(els.squareSide.value, state.shape.params.side), 1, 1000);
+        state.openArea = openAreaPercent(state.layout, state.shape);
+        updateFromParams('typing:squareSide');
+      });
+
+      els.triangleSide.addEventListener('input', () => {
+        state.shape.params.side = clamp(safeNumber(els.triangleSide.value, state.shape.params.side), 1, 1000);
+        state.openArea = openAreaPercent(state.layout, state.shape);
+        updateFromParams('typing:triangleSide');
+      });
+
+      els.openArea.addEventListener('input', () => {
+        state.openArea = clamp(safeNumber(els.openArea.value, state.openArea), 1, 90);
+        solveSizeFromOpenArea();
+        updateFromParams('openAreaTyping');
+      });
+
+      const commitInputs = [
+        els.width, els.height, els.thickness, els.pitch, els.slotPitchX, els.slotPitchY, els.edgeClearance,
+        els.circleDiameter, els.slotLength, els.slotWidth, els.squareSide,
+        els.triangleSide, els.openArea
+      ];
+      commitInputs.forEach((input) => {
+        input.addEventListener('blur', () => updateFromParams('commit'));
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') input.blur();
+        });
+      });
+
+      canvas.addEventListener('wheel', handleWheel, { passive: false });
+      canvas.addEventListener('pointerdown', handlePointerDown);
+      canvas.addEventListener('pointermove', handlePointerMove);
+      canvas.addEventListener('pointerup', handlePointerUp);
+      canvas.addEventListener('pointercancel', handlePointerUp);
+      canvas.addEventListener('dblclick', () => {
+        resetView();
+        scheduleDraw();
+      });
+
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+        scheduleDraw();
+      });
+    }
+
+    function linkInputs(inputKey, rangeKey, onChange) {
+      const input = els[inputKey];
+      const range = els[rangeKey];
+      const handler = (source) => {
+        const value = safeNumber(source.value, state[inputKey]);
+        if (source === range) input.value = formatNumber(value, 1);
+        range.value = value;
+        onChange(value);
+      };
+      input.addEventListener('input', () => handler(input));
+      range.addEventListener('input', () => handler(range));
+    }
+
+    function bindWorkflowNavigation() {
+      workflowStepButtons.forEach((button) => {
+        button.addEventListener('click', () => switchWorkflowPanel(button.dataset.workflowStep));
+      });
+      switchWorkflowPanel('basic');
+    }
+
+    function switchWorkflowPanel(stepName) {
+      workflowStepButtons.forEach((button) => {
+        button.classList.toggle('active', button.dataset.workflowStep === stepName);
+      });
+      workflowPanels.forEach((panel) => {
+        panel.hidden = panel.dataset.workflowPanel !== stepName;
+      });
+      updateGradientMetrics();
+    }
+
+    function bindGradientPanel() {
+      const controls = [
+        gradientEls.enabled,
+        gradientEls.type,
+        gradientEls.startCoef,
+        gradientEls.endCoef,
+        gradientEls.centerX,
+        gradientEls.centerY,
+        gradientEls.frequency
+      ];
+      controls.forEach((control) => control.addEventListener('input', syncGradientPanel));
+      gradientEls.type.addEventListener('change', syncGradientPanel);
+      syncGradientPanel();
+    }
+
+    function syncGradientPanel() {
+      gradientState.enabled = gradientEls.enabled.checked;
+      gradientState.type = gradientEls.type.value;
+      gradientState.startCoef = safeNumber(gradientEls.startCoef.value, 1);
+      gradientState.endCoef = safeNumber(gradientEls.endCoef.value, 0.3);
+      gradientState.centerX = safeNumber(gradientEls.centerX.value, 0.5);
+      gradientState.centerY = safeNumber(gradientEls.centerY.value, 0.5);
+      gradientState.frequency = safeNumber(gradientEls.frequency.value, 3);
+
+      gradientEls.startValue.textContent = formatNumber(gradientState.startCoef, 1);
+      gradientEls.endValue.textContent = formatNumber(gradientState.endCoef, 1);
+      gradientEls.centerXValue.textContent = formatNumber(gradientState.centerX, 2);
+      gradientEls.centerYValue.textContent = formatNumber(gradientState.centerY, 2);
+      gradientEls.frequencyValue.textContent = formatNumber(gradientState.frequency, 0);
+      gradientEls.modeFields.forEach((field) => {
+        field.hidden = field.dataset.gradientMode !== gradientState.type;
+      });
+      updateGradientMetrics();
+      scheduleDraw();
+    }
+
+    function currentGradientConfig() {
+      return {
+        enabled: gradientState.enabled,
+        type: gradientState.type,
+        startCoef: gradientState.startCoef,
+        endCoef: gradientState.endCoef,
+        centerX: gradientState.centerX,
+        centerY: gradientState.centerY,
+        frequency: gradientState.frequency
+      };
+    }
+
+    function currentBaseHoleSize(shape) {
+      if (shape.type === 'circle') return shape.params.diameter;
+      if (shape.type === 'slot') return shape.params.width;
+      return shape.params.side;
+    }
+
+    function applyGradientToSizes(baseSize, holesData, gradientConfig) {
+      if (!gradientConfig.enabled || holesData.length === 0) {
+        return holesData.map(() => baseSize);
+      }
+
+      const xs = holesData.map((hole) => hole.x);
+      const ys = holesData.map((hole) => hole.y);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      const spanX = maxX - minX;
+      const spanY = maxY - minY;
+      const startCoef = gradientConfig.startCoef;
+      const endCoef = gradientConfig.endCoef;
+
+      return holesData.map((hole) => {
+        const xNormalized = spanX === 0 ? 0.5 : (hole.x - minX) / spanX;
+        const yNormalized = spanY === 0 ? 0.5 : (hole.y - minY) / spanY;
+        let progress = 0;
+
+        if (gradientConfig.type === 'top-to-bottom') {
+          progress = 1 - yNormalized;
+        } else if (gradientConfig.type === 'left-to-right') {
+          progress = xNormalized;
+        } else if (gradientConfig.type === 'radial') {
+          const dx = xNormalized - gradientConfig.centerX;
+          const dy = yNormalized - gradientConfig.centerY;
+          const cornerDistances = [
+            Math.hypot(0 - gradientConfig.centerX, 0 - gradientConfig.centerY),
+            Math.hypot(1 - gradientConfig.centerX, 0 - gradientConfig.centerY),
+            Math.hypot(0 - gradientConfig.centerX, 1 - gradientConfig.centerY),
+            Math.hypot(1 - gradientConfig.centerX, 1 - gradientConfig.centerY)
+          ];
+          progress = Math.hypot(dx, dy) / Math.max(...cornerDistances, 1);
+        } else if (gradientConfig.type === 'sine-wave') {
+          progress = Math.sin(yNormalized * Math.PI * gradientConfig.frequency) * 0.5 + 0.5;
+        }
+
+        const factor = startCoef + (endCoef - startCoef) * progress;
+        return baseSize * factor;
+      });
+    }
+
+    function shapeWithGradientSize(shape, baseSize, actualSize) {
+      const factor = baseSize === 0 ? 1 : actualSize / baseSize;
+      const nextShape = {
+        type: shape.type,
+        rotation: shape.rotation,
+        rotationMode: shape.rotationMode,
+        params: { ...shape.params }
+      };
+
+      if (shape.type === 'circle') {
+        nextShape.params.diameter = actualSize;
+      } else if (shape.type === 'slot') {
+        nextShape.params.length = shape.params.length * factor;
+        nextShape.params.width = shape.params.width * factor;
+      } else {
+        nextShape.params.side = actualSize;
+      }
+      return nextShape;
+    }
+
+    function gradientHoleAreas() {
+      const baseSize = currentBaseHoleSize(state.shape);
+      const sizes = applyGradientToSizes(baseSize, state.holes, currentGradientConfig());
+      return sizes.map((size) => shapeArea(shapeWithGradientSize(state.shape, baseSize, size)));
+    }
+
+    function updateGradientMetrics() {
+      if (!gradientEls.targetRate) return;
+      const areas = gradientHoleAreas();
+      const actualRate = state.width * state.height === 0
+        ? 0
+        : areas.reduce((sum, area) => sum + area, 0) / (state.width * state.height) * 100;
+      const deviation = Math.abs(actualRate - state.openArea);
+
+      gradientEls.targetRate.textContent = `${formatNumber(state.openArea, 2)}%`;
+      gradientEls.actualRate.textContent = `${formatNumber(actualRate, 2)}%`;
+      gradientEls.deviationText.textContent = `${formatNumber(deviation, 2)}%`;
+      gradientEls.deviationDot.classList.toggle('warn', deviation >= 2 && deviation <= 5);
+      gradientEls.deviationDot.classList.toggle('danger', deviation > 5);
+    }
+
+    function drawHolesWithGradient(metrics) {
+      const { widthPx, heightPx, scale, originX, originY } = metrics;
+      const baseSize = currentBaseHoleSize(state.shape);
+      const sizes = applyGradientToSizes(baseSize, state.holes, currentGradientConfig());
+
+      state.holes.forEach((hole, index) => {
+        const gradientShape = shapeWithGradientSize(state.shape, baseSize, sizes[index]);
+        const boundsPx = Math.max(shapeBoundsRadius(gradientShape) * scale, 0.8);
+        const x = originX + hole.x * scale;
+        const y = originY + hole.y * scale;
+        if (x + boundsPx < 0 || x - boundsPx > widthPx || y + boundsPx < 0 || y - boundsPx > heightPx) return;
+        drawShapeOnCanvas(ctx, gradientShape, x, y, scale, degToRad(holeRotation(state.shape, hole)));
+      });
+    }
+
+    function defaultSlotPitchY() {
+      return state.layout === 'staggered' ? Math.sqrt(3) * state.slotPitchX / 2 : state.slotPitchX;
+    }
+
+    function runPatternGeneration(showDelay) {
+      generateBtn.disabled = true;
+      statusCard.classList.remove('hidden');
+      setStep(0);
+
+      const timings = showDelay ? [0, 650, 1300, 1900] : [0, 180, 360, 560];
+      window.setTimeout(() => setStep(0), timings[0]);
+      window.setTimeout(() => setStep(1), timings[1]);
+      window.setTimeout(() => setStep(2), timings[2]);
+      window.setTimeout(() => {
+        state.width = 2000;
+        state.height = 1000;
+        state.thickness = 3;
+        state.pitch = 32;
+        state.slotPitchX = 32;
+        state.slotPitchY = Math.sqrt(3) * 32 / 2;
+        state.edgeClearance = 5;
+        state.layout = 'staggered';
+        state.openArea = 70;
+        state.shape.type = 'circle';
+        state.shape.rotation = 0;
+        state.shape.rotationMode = 'fixed';
+        state.shape.params.length = 50;
+        solveSizeFromOpenArea();
+        resetView();
+        syncShapePanels();
+        updateFromParams('all');
+        generateBtn.disabled = false;
+        statusCard.classList.add('hidden');
+      }, timings[3]);
+    }
+
+    function setStep(activeIndex) {
+      stepEls.forEach((item, index) => item.classList.toggle('active', index === activeIndex));
+    }
+
+    function resizeCanvas() {
+      const rect = viewer.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.round(rect.width * dpr));
+      canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      canvas.style.width = `${rect.width}px`;
+      canvas.style.height = `${rect.height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function updateFromParams(source) {
+      readParams(source);
+      limitParams();
+      state.holes = generateHoleCenters(state.width, state.height, state.shape, state.layout, state.edgeClearance);
+      syncControls(source);
+      updateMetrics();
+      updateGradientMetrics();
+      scheduleDraw();
+    }
+
+    function readParams(source) {
+      state.width = safeNumber(els.width.value, state.width);
+      state.height = safeNumber(els.height.value, state.height);
+      state.thickness = safeNumber(els.thickness.value, state.thickness);
+      state.pitch = safeNumber(els.pitch.value, state.pitch);
+      state.slotPitchX = safeNumber(els.slotPitchX.value, state.slotPitchX);
+      state.slotPitchY = safeNumber(els.slotPitchY.value, state.slotPitchY);
+      state.edgeClearance = safeNumber(els.edgeClearance.value, state.edgeClearance);
+      state.layout = els.layoutType.value;
+      state.shape.type = els.shapeType.value;
+      state.shape.rotation = safeNumber(els.rotation.value, state.shape.rotation);
+      state.shape.rotationMode = state.shape.type === 'triangle' ? els.rotationMode.value : 'fixed';
+
+      if (source !== 'openArea' && source !== 'openAreaTyping') {
+        state.shape.params.diameter = safeNumber(els.circleDiameter.value, state.shape.params.diameter);
+        state.shape.params.length = safeNumber(els.slotLength.value, state.shape.params.length);
+        state.shape.params.width = safeNumber(els.slotWidth.value, state.shape.params.width);
+        const sideSource = state.shape.type === 'triangle' ? els.triangleSide : els.squareSide;
+        state.shape.params.side = safeNumber(sideSource.value, state.shape.params.side);
+      }
+    }
+
+    function syncControls(source) {
+      setInputValue(els.width, formatNumber(state.width, 0), source);
+      setInputValue(els.height, formatNumber(state.height, 0), source);
+      setInputValue(els.thickness, formatNumber(state.thickness, 1), source);
+      els.shapeType.value = state.shape.type;
+      els.layoutType.value = state.layout;
+      setInputValue(els.pitch, formatNumber(state.pitch, 1), source);
+      els.pitchRange.value = state.pitch;
+      setInputValue(els.slotPitchX, formatNumber(state.slotPitchX, 1), source);
+      els.slotPitchXRange.value = state.slotPitchX;
+      setInputValue(els.slotPitchY, formatNumber(state.slotPitchY, 1), source);
+      els.slotPitchYRange.value = state.slotPitchY;
+      setInputValue(els.edgeClearance, formatNumber(state.edgeClearance, 1), source);
+      els.edgeClearanceRange.value = state.edgeClearance;
+      els.rotation.value = state.shape.rotation;
+      els.rotationValue.textContent = `${Math.round(state.shape.rotation)}°`;
+      els.rotationMode.value = state.shape.rotationMode;
+      setInputValue(els.circleDiameter, formatNumber(state.shape.params.diameter, 1), source);
+      setInputValue(els.slotLength, formatNumber(state.shape.params.length, 1), source);
+      setInputValue(els.slotWidth, formatNumber(state.shape.params.width, 1), source);
+      setInputValue(els.squareSide, formatNumber(state.shape.params.side, 1), source);
+      setInputValue(els.triangleSide, formatNumber(state.shape.params.side, 1), source);
+      setInputValue(els.openArea, formatNumber(state.openArea, 1), source);
+      syncShapePanels();
+      updateFormulaText();
+    }
+
+    function setInputValue(input, value, source) {
+      if (source && source.startsWith('typing:') && document.activeElement === input) return;
+      if (source === 'openAreaTyping' && document.activeElement === input) return;
+      input.value = value;
+    }
+
+    function syncShapePanels() {
+      Object.entries(panels).forEach(([type, panel]) => {
+        panel.hidden = type !== state.shape.type;
+      });
+      els.standardPitchField.hidden = state.shape.type === 'slot';
+      els.standardPitchField.style.display = state.shape.type === 'slot' ? 'none' : '';
+      els.slotPitchFields.hidden = state.shape.type !== 'slot';
+      els.slotPitchFields.style.display = state.shape.type === 'slot' ? '' : 'none';
+    }
+
+    function limitParams() {
+      state.width = clamp(state.width, 100, 20000);
+      state.height = clamp(state.height, 100, 20000);
+      state.pitch = clamp(state.pitch, 5, 500);
+      state.slotPitchX = clamp(state.slotPitchX, 5, 500);
+      state.slotPitchY = clamp(state.slotPitchY, 5, 500);
+      state.shape.rotation = normalizedAngle(state.shape.rotation);
+      const pitchLimit = state.shape.type === 'slot' ? Math.max(state.slotPitchX, state.slotPitchY) : state.pitch;
+      state.shape.params.diameter = clamp(state.shape.params.diameter, 1, pitchLimit * 1.8);
+      state.shape.params.length = clamp(state.shape.params.length, 2, pitchLimit * 3);
+      state.shape.params.width = clamp(state.shape.params.width, 1, state.shape.params.length);
+      state.shape.params.side = clamp(state.shape.params.side, 1, pitchLimit * 2);
+
+      const maxClearance = Math.max(0, Math.min(state.width, state.height) / 2 - shapeBoundsRadius(state.shape));
+      state.edgeClearance = clamp(state.edgeClearance, 0, maxClearance);
+      els.edgeClearance.max = maxClearance;
+      els.edgeClearanceRange.max = Math.max(1, Math.min(500, maxClearance));
+    }
+
+    // Calculation module: area, inverse size solving, arrangement cells and generated centers.
+    function patternSpacing(layout, shape) {
+      if (shape.type === 'slot') {
+        return {
+          pitchX: state.slotPitchX,
+          pitchY: state.slotPitchY,
+          rowPitch: state.slotPitchY,
+          offsetX: layout === 'staggered' ? state.slotPitchX / 2 : 0
+        };
+      }
+      return {
+        pitchX: state.pitch,
+        pitchY: state.pitch,
+        rowPitch: layout === 'staggered' ? Math.sqrt(3) * state.pitch / 2 : state.pitch,
+        offsetX: layout === 'staggered' ? state.pitch / 2 : 0
+      };
+    }
+
+    function cellArea(layout, shape) {
+      if (shape.type === 'slot') return state.slotPitchX * state.slotPitchY;
+      return layout === 'staggered' ? Math.sqrt(3) * state.pitch * state.pitch / 2 : state.pitch * state.pitch;
+    }
+
+    function shapeArea(shape) {
+      const p = shape.params;
+      if (shape.type === 'circle') return Math.PI * (p.diameter / 2) ** 2;
+      if (shape.type === 'slot') return Math.PI * (p.width / 2) ** 2 + Math.max(0, p.length - p.width) * p.width;
+      if (shape.type === 'square') return p.side ** 2;
+      if (shape.type === 'triangle') return Math.sqrt(3) / 4 * p.side ** 2;
+      return 0;
+    }
+
+    function openAreaPercent(layout, shape) {
+      return shapeArea(shape) / cellArea(layout, shape) * 100;
+    }
+
+    function solveSizeFromOpenArea() {
+      const targetArea = cellArea(state.layout, state.shape) * state.openArea / 100;
+      const p = state.shape.params;
+      if (state.shape.type === 'circle') {
+        p.diameter = 2 * Math.sqrt(targetArea / Math.PI);
+      } else if (state.shape.type === 'slot') {
+        const l = Math.max(2, p.length);
+        const a = Math.PI / 4 - 1;
+        const b = l;
+        const c = -targetArea;
+        const disc = Math.max(0, b * b - 4 * a * c);
+        const roots = [(-b + Math.sqrt(disc)) / (2 * a), (-b - Math.sqrt(disc)) / (2 * a)];
+        p.width = clamp(roots.find((value) => value > 0) || Math.sqrt(targetArea), 1, l);
+      } else if (state.shape.type === 'square') {
+        p.side = Math.sqrt(targetArea);
+      } else if (state.shape.type === 'triangle') {
+        p.side = Math.sqrt(targetArea * 4 / Math.sqrt(3));
+      }
+      limitParams();
+    }
+
+    function shapeBoundsRadius(shape) {
+      const p = shape.params;
+      if (shape.type === 'circle') return p.diameter / 2;
+      if (shape.type === 'slot') return p.length / 2;
+      if (shape.type === 'square') return Math.SQRT2 * p.side / 2;
+      if (shape.type === 'triangle') return p.side / Math.sqrt(3);
+      return 0;
+    }
+
+    function generateHoleCenters(width, height, shape, layout, edgeClearance) {
+      const inset = shapeBoundsRadius(shape) + Math.max(0, edgeClearance);
+      const holes = [];
+      let row = 0;
+      const spacing = patternSpacing(layout, shape);
+
+      for (let y = inset; y <= height - inset + 0.0001; y += spacing.rowPitch) {
+        const offset = layout === 'staggered' && row % 2 === 1 ? spacing.offsetX : 0;
+        let col = 0;
+        for (let x = inset + offset; x <= width - inset + 0.0001; x += spacing.pitchX) {
+          holes.push({ x: round(x, 4), y: round(y, 4), row, col });
+          col += 1;
+        }
+        row += 1;
+      }
+      return holes;
+    }
+
+    function holeRotation(shape, hole) {
+      let base = 0;
+      if (shape.type === 'triangle') {
+        if (shape.rotationMode === 'symmetric') base = hole.row % 2 === 0 ? -90 : 90;
+        if (shape.rotationMode === 'random') base = seededAngle(hole.row, hole.col);
+      }
+      return normalizedAngle(base + shape.rotation);
+    }
+
+    function seededAngle(row, col) {
+      const n = Math.sin((row + 1) * 127.1 + (col + 1) * 311.7) * 43758.5453123;
+      return (n - Math.floor(n)) * 360;
+    }
+
+    function updateFormulaText() {
+      const cell = state.shape.type === 'slot'
+        ? 'X * Y'
+        : (state.layout === 'staggered' ? '(sqrt(3) / 2) * P^2' : 'P^2');
+      const formulas = {
+        circle: '单孔面积 = PI * (D / 2)^2',
+        slot: '单孔面积 = PI * (W / 2)^2 + (L - W) * W',
+        square: '单孔面积 = A^2',
+        triangle: '单孔面积 = (sqrt(3) / 4) * A^2'
+      };
+      els.openAreaFormula.textContent = `R = area / ${cell}`;
+      els.formulaMetric.textContent = `${formulas[state.shape.type]}; R = area / ${cell}`;
+      layoutTag.textContent = state.layout === 'staggered' ? '60°错排' : '直排';
+      shapeTag.textContent = `${state.shape.type} / ${Math.round(state.shape.rotation)}°`;
+    }
+
+    function updateMetrics() {
+      const rows = new Set(state.holes.map((hole) => hole.row)).size;
+      const maxCols = state.holes.reduce((max, hole) => Math.max(max, hole.col + 1), 0);
+      els.rowsMetric.textContent = rows;
+      els.colsMetric.textContent = maxCols;
+      els.holeAreaMetric.textContent = `${formatNumber(shapeArea(state.shape), 2)} mm²`;
+      els.computedSizeMetric.textContent = computedSizeLabel(state.shape);
+      holeCountTag.textContent = `孔洞 ${state.holes.length.toLocaleString('zh-CN')}`;
+    }
+
+    function computedSizeLabel(shape) {
+      const p = shape.params;
+      if (shape.type === 'circle') return `D = ${formatNumber(p.diameter, 2)} mm`;
+      if (shape.type === 'slot') return `L = ${formatNumber(p.length, 1)} / W = ${formatNumber(p.width, 2)} mm`;
+      return `A = ${formatNumber(p.side, 2)} mm`;
+    }
+
+    function scheduleDraw() {
+      if (renderQueued) return;
+      renderQueued = true;
+      requestAnimationFrame(() => {
+        renderQueued = false;
+        drawPreview();
+      });
+    }
+
+    function handleWheel(event) {
+      event.preventDefault();
+      const view = state.view;
+      const before = getViewMetrics();
+      const pointerX = event.offsetX;
+      const pointerY = event.offsetY;
+      const worldX = (pointerX - before.originX) / before.scale;
+      const worldY = (pointerY - before.originY) / before.scale;
+      const zoomDelta = Math.exp(-event.deltaY * 0.0014);
+
+      view.zoom = clamp(view.zoom * zoomDelta, 0.35, 12);
+
+      const after = getViewMetrics();
+      view.panX += pointerX - (after.originX + worldX * after.scale);
+      view.panY += pointerY - (after.originY + worldY * after.scale);
+      scheduleDraw();
+    }
+
+    function handlePointerDown(event) {
+      state.view.dragging = true;
+      state.view.lastX = event.clientX;
+      state.view.lastY = event.clientY;
+      canvas.classList.add('dragging');
+      canvas.setPointerCapture(event.pointerId);
+    }
+
+    function handlePointerMove(event) {
+      if (!state.view.dragging) return;
+      const dx = event.clientX - state.view.lastX;
+      const dy = event.clientY - state.view.lastY;
+      state.view.panX += dx;
+      state.view.panY += dy;
+      state.view.lastX = event.clientX;
+      state.view.lastY = event.clientY;
+      scheduleDraw();
+    }
+
+    function handlePointerUp(event) {
+      state.view.dragging = false;
+      canvas.classList.remove('dragging');
+      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    }
+
+    function resetView() {
+      state.view.zoom = 1;
+      state.view.panX = 0;
+      state.view.panY = 0;
+    }
+
+    // Canvas module: all shapes use the same Shape object and per-hole rotation resolver.
+    function drawPreview() {
+      const metrics = getViewMetrics();
+      const { widthPx, heightPx, scale, originX, originY, panelW, panelH } = metrics;
+      const boundsPx = Math.max(shapeBoundsRadius(state.shape) * scale, 0.8);
+
+      zoomTag.textContent = `缩放 ${Math.round(state.view.zoom * 100)}%`;
+
+      ctx.clearRect(0, 0, widthPx, heightPx);
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(0, 0, widthPx, heightPx);
+
+      drawGrid(widthPx, heightPx, originX, originY, panelW, panelH);
+
+      ctx.fillStyle = '#555b5e';
+      ctx.fillRect(originX, originY, panelW, panelH);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(originX, originY, panelW, panelH);
+      ctx.clip();
+      ctx.fillStyle = '#e0e0e0';
+      if (gradientState.enabled) {
+        drawHolesWithGradient(metrics);
+      } else {
+        for (const hole of state.holes) {
+          const x = originX + hole.x * scale;
+          const y = originY + hole.y * scale;
+          if (x + boundsPx < 0 || x - boundsPx > widthPx || y + boundsPx < 0 || y - boundsPx > heightPx) continue;
+          drawShapeOnCanvas(ctx, state.shape, x, y, scale, degToRad(holeRotation(state.shape, hole)));
+        }
+      }
+      ctx.restore();
+
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#c6c6c6';
+      ctx.strokeRect(originX, originY, panelW, panelH);
+
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.strokeRect(originX + 5, originY + 5, Math.max(0, panelW - 10), Math.max(0, panelH - 10));
+
+      ctx.fillStyle = 'rgba(237,242,244,0.74)';
+      ctx.font = '12px ui-monospace, Consolas, monospace';
+      ctx.fillText(`${formatNumber(state.width, 0)} x ${formatNumber(state.height, 0)} mm`, originX, Math.max(18, originY - 12));
+
+    }
+
+    function drawShapeOnCanvas(context, shape, x, y, scale, rotation) {
+      const p = shape.params;
+      context.save();
+      context.translate(x, y);
+      context.rotate(rotation);
+      context.beginPath();
+      if (shape.type === 'circle') {
+        context.arc(0, 0, p.diameter * scale / 2, 0, Math.PI * 2);
+      } else if (shape.type === 'slot') {
+        addSlotPath(context, 0, 0, p.length * scale, p.width * scale);
+      } else if (shape.type === 'square') {
+        const s = p.side * scale;
+        context.rect(-s / 2, -s / 2, s, s);
+      } else if (shape.type === 'triangle') {
+        const pts = triangleLocalPoints(p.side * scale);
+        context.moveTo(pts[0].x, pts[0].y);
+        context.lineTo(pts[1].x, pts[1].y);
+        context.lineTo(pts[2].x, pts[2].y);
+        context.closePath();
+      }
+      context.fill();
+      context.restore();
+    }
+
+    function addSlotPath(context, cx, cy, length, width) {
+      const halfLine = Math.max(0, (length - width) / 2);
+      const r = width / 2;
+      context.moveTo(cx - halfLine, cy - r);
+      context.lineTo(cx + halfLine, cy - r);
+      context.arc(cx + halfLine, cy, r, -Math.PI / 2, Math.PI / 2);
+      context.lineTo(cx - halfLine, cy + r);
+      context.arc(cx - halfLine, cy, r, Math.PI / 2, Math.PI * 1.5);
+      context.closePath();
+    }
+
+    function getViewMetrics() {
+      const rect = viewer.getBoundingClientRect();
+      const widthPx = rect.width;
+      const heightPx = rect.height;
+      const margin = Math.max(36, Math.min(widthPx, heightPx) * 0.08);
+      const fitScale = Math.min((widthPx - margin * 2) / state.width, (heightPx - margin * 2) / state.height);
+      const scale = fitScale * state.view.zoom;
+      const panelW = state.width * scale;
+      const panelH = state.height * scale;
+      const originX = (widthPx - panelW) / 2 + state.view.panX;
+      const originY = (heightPx - panelH) / 2 + state.view.panY;
+      return { widthPx, heightPx, scale, originX, originY, panelW, panelH };
+    }
+
+    function drawGrid(widthPx, heightPx, originX, originY, panelW, panelH) {
+      const grid = 32;
+      const gradient = ctx.createLinearGradient(0, 0, widthPx, heightPx);
+      gradient.addColorStop(0, 'rgba(255,255,255,0.04)');
+      gradient.addColorStop(1, 'rgba(123,199,194,0.08)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, widthPx, heightPx);
+
+      ctx.beginPath();
+      for (let x = originX % grid; x < widthPx; x += grid) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, heightPx);
+      }
+      for (let y = originY % grid; y < heightPx; y += grid) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(widthPx, y);
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(originX - 8, originY - 8, panelW + 16, panelH + 16);
+    }
+
+    // DXF module: uses exact rotated world coordinates from the same shape model.
+    function exportDXF() {
+      exportBtn.disabled = true;
+      exportBtn.innerHTML = '<span class="spinner"></span><span>正在生成 DXF</span>';
+      window.setTimeout(() => {
+        updateFromParams('export');
+        const dxf = buildDXF({ ...state, gradientConfig: currentGradientConfig() });
+        const blob = new Blob([dxf], { type: 'application/dxf;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `perforated-panel-${state.shape.type}-${state.layout}-${Date.now()}.dxf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        exportBtn.disabled = false;
+        exportBtn.textContent = '导出 DXF 文件';
+      }, 30);
+    }
+
+    function buildDXF({ width, height, shape, holes, gradientConfig }) {
+      const lines = [];
+      const add = (...items) => lines.push(...items.map(String));
+
+      add('0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC');
+      add('0', 'SECTION', '2', 'TABLES');
+      add('0', 'TABLE', '2', 'LTYPE', '70', '1');
+      add('0', 'LTYPE', '2', 'CONTINUOUS', '70', '0', '3', 'Solid line', '72', '65', '73', '0', '40', '0');
+      add('0', 'ENDTAB');
+      add('0', 'TABLE', '2', 'LAYER', '70', '2');
+      add('0', 'LAYER', '2', 'PANEL_OUTLINE', '70', '0', '62', '7', '6', 'CONTINUOUS');
+      add('0', 'LAYER', '2', 'PERFORATIONS', '70', '0', '62', '4', '6', 'CONTINUOUS');
+      add('0', 'ENDTAB', '0', 'ENDSEC');
+      add('0', 'SECTION', '2', 'ENTITIES');
+
+      addPolyline(add, 'PANEL_OUTLINE', [[0, 0], [width, 0], [width, height], [0, height]], true);
+
+      const baseSize = currentBaseHoleSize(shape);
+      const sizes = applyGradientToSizes(baseSize, holes, gradientConfig || { enabled: false });
+
+      for (const [index, hole] of holes.entries()) {
+        const dxfShape = shapeWithGradientSize(shape, baseSize, sizes[index]);
+        addShapeDXF(add, dxfShape, hole, holeRotation(shape, hole));
+      }
+
+      add('0', 'ENDSEC', '0', 'EOF');
+      return lines.join('\n');
+    }
+
+    function addShapeDXF(add, shape, hole, angleDeg) {
+      const p = shape.params;
+      if (shape.type === 'circle') {
+        add('0', 'CIRCLE', '8', 'PERFORATIONS', '10', round(hole.x, 4), '20', round(hole.y, 4), '30', '0', '40', round(p.diameter / 2, 4));
+      } else if (shape.type === 'square') {
+        addPolyline(add, 'PERFORATIONS', rotatedPolygon(squareLocalPoints(p.side), hole, angleDeg), true);
+      } else if (shape.type === 'triangle') {
+        addPolyline(add, 'PERFORATIONS', rotatedPolygon(triangleLocalPoints(p.side), hole, angleDeg), true);
+      } else if (shape.type === 'slot') {
+        addSlotDXF(add, hole, p.length, p.width, angleDeg);
+      }
+    }
+
+    function addSlotDXF(add, hole, length, width, angleDeg) {
+      const halfLine = Math.max(0, (length - width) / 2);
+      const r = width / 2;
+      const left = transformPoint({ x: -halfLine, y: 0 }, hole, angleDeg);
+      const right = transformPoint({ x: halfLine, y: 0 }, hole, angleDeg);
+      const topLeft = transformPoint({ x: -halfLine, y: -r }, hole, angleDeg);
+      const topRight = transformPoint({ x: halfLine, y: -r }, hole, angleDeg);
+      const bottomLeft = transformPoint({ x: -halfLine, y: r }, hole, angleDeg);
+      const bottomRight = transformPoint({ x: halfLine, y: r }, hole, angleDeg);
+
+      addLine(add, topLeft, topRight);
+      addLine(add, bottomRight, bottomLeft);
+      addArc(add, right, r, angleDeg - 90, angleDeg + 90);
+      addArc(add, left, r, angleDeg + 90, angleDeg + 270);
+    }
+
+    function addLine(add, a, b) {
+      add('0', 'LINE', '8', 'PERFORATIONS', '10', round(a.x, 4), '20', round(a.y, 4), '30', '0', '11', round(b.x, 4), '21', round(b.y, 4), '31', '0');
+    }
+
+    function addArc(add, center, radius, startDeg, endDeg) {
+      add('0', 'ARC', '8', 'PERFORATIONS', '10', round(center.x, 4), '20', round(center.y, 4), '30', '0', '40', round(radius, 4), '50', round(normalizedAngle(startDeg), 4), '51', round(normalizedAngle(endDeg), 4));
+    }
+
+    function addPolyline(add, layer, points, closed) {
+      add('0', 'POLYLINE', '8', layer, '66', '1', '70', closed ? '1' : '0');
+      for (const point of points) {
+        add('0', 'VERTEX', '8', layer, '10', round(point[0] ?? point.x, 4), '20', round(point[1] ?? point.y, 4), '30', '0');
+      }
+      add('0', 'SEQEND', '8', layer);
+    }
+
+    function squareLocalPoints(side) {
+      const h = side / 2;
+      return [{ x: -h, y: -h }, { x: h, y: -h }, { x: h, y: h }, { x: -h, y: h }];
+    }
+
+    function triangleLocalPoints(side) {
+      const r = side / Math.sqrt(3);
+      return [
+        { x: 0, y: -r },
+        { x: side / 2, y: r / 2 },
+        { x: -side / 2, y: r / 2 }
+      ];
+    }
+
+    function rotatedPolygon(points, center, angleDeg) {
+      return points.map((point) => transformPoint(point, center, angleDeg));
+    }
+
+    function transformPoint(point, center, angleDeg) {
+      const a = degToRad(angleDeg);
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      return {
+        x: center.x + point.x * cos - point.y * sin,
+        y: center.y + point.x * sin + point.y * cos
+      };
+    }
+
+    function safeNumber(value, fallback) {
+      const number = Number(value);
+      return Number.isFinite(number) ? number : fallback;
+    }
+
+    function clamp(value, min, max) {
+      return Math.min(Math.max(value, min), max);
+    }
+
+    function round(value, decimals) {
+      const factor = 10 ** decimals;
+      return Math.round(value * factor) / factor;
+    }
+
+    function formatNumber(value, decimals) {
+      return Number(value).toFixed(decimals).replace(/\.0$/, decimals === 0 ? '' : '.0');
+    }
+
+    function degToRad(deg) {
+      return deg * Math.PI / 180;
+    }
+
+    function normalizedAngle(deg) {
+      return ((deg % 360) + 360) % 360;
+    }
+  </script>
+</body>
+</html>
